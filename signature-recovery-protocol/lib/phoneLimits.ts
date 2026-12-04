@@ -11,7 +11,7 @@
  * (10 typed digits) or +33 6 12 34 56 78 (9 national digits), and nothing longer.
  */
 import { Metadata } from "libphonenumber-js/core";
-import { getCountryCallingCode, isValidPhoneNumber, type CountryCode } from "libphonenumber-js/max";
+import { getCountryCallingCode, isValidPhoneNumber, parsePhoneNumber, type CountryCode } from "libphonenumber-js/max";
 import metadata from "libphonenumber-js/metadata.max.json";
 
 // libphonenumber-js ships these members at runtime but leaves them out of its
@@ -145,5 +145,41 @@ export function isValidPhoneForCountry(value: string | undefined, iso: string | 
       : !!iso && isValidPhoneNumber(v, iso as CountryCode);
   } catch {
     return false;
+  }
+}
+
+/** Lines nobody can call back on: premium-rate, pagers, voicemail-only. */
+const REJECTED_TYPES = new Set(["PREMIUM_RATE", "PAGER", "VOICEMAIL"]);
+
+const SEQUENCES = ["0123456789", "1234567890", "9876543210", "0987654321"];
+
+/**
+ * Placeholder numbers that still pass the numbering plan, e.g. +33 6 11 11 11 11
+ * or +33 6 12 34 56 78: every digit after the first is the same, or the rest
+ * is one straight ascending / descending run.
+ */
+function looksFake(nationalNumber: string): boolean {
+  const rest = nationalNumber.slice(1);
+  if (rest.length < 6) return false;
+  if (/^(\d)\1+$/.test(nationalNumber) || /^(\d)\1+$/.test(rest)) return true;
+  return SEQUENCES.some((s) => s.includes(rest));
+}
+
+/**
+ * Extra check for a number that is already valid for its country: rejects
+ * placeholders ("fake") and lines that cannot be called back ("type").
+ * Returns null when the number is fine.
+ */
+export function phoneQualityIssue(value: string, iso: string | undefined): "fake" | "type" | null {
+  try {
+    const v = value.trim();
+    const parsed = v.startsWith("+") ? parsePhoneNumber(v) : iso ? parsePhoneNumber(v, iso as CountryCode) : undefined;
+    if (!parsed) return null;
+    const type = parsed.getType();
+    if (type && REJECTED_TYPES.has(type)) return "type";
+    if (looksFake(parsed.nationalNumber)) return "fake";
+    return null;
+  } catch {
+    return null;
   }
 }

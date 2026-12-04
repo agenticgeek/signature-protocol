@@ -10,6 +10,7 @@ import { useLocale } from "@/signature-recovery-protocol/i18n/LanguageProvider";
 import { useSrpContent } from "@/signature-recovery-protocol/i18n/useSrpContent";
 import { trackInitiateCheckout, trackLead } from "@/signature-recovery-protocol/lib/metaCapi";
 import PhoneField from "./PhoneField";
+import { validateEmail } from "@/signature-recovery-protocol/lib/emailValidation";
 import {
   AMBASSADOR_MAX_LENGTH,
   EMPTY_AMBASSADOR_VALUES,
@@ -206,7 +207,13 @@ export default function AmbassadorFormModal({ isOpen, source, onClose }: Ambassa
 
   const errorText = (name: AmbassadorFieldName) => {
     const kind = errors[name];
-    return kind ? t.errors[kind] : null;
+    if (!kind) return null;
+    if (kind === "emailTypo") {
+      // "Did you mean name@gmail.com?" — the suggestion comes from the typed address.
+      const check = validateEmail(values.email);
+      return t.errors.emailTypo.replace("{s}", "suggestion" in check ? check.suggestion : "");
+    }
+    return t.errors[kind];
   };
 
   const fieldProps = (name: AmbassadorFieldName, hintId?: string) => {
