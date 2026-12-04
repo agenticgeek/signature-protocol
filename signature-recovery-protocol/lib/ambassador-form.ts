@@ -17,8 +17,10 @@ import {
   isValidPhoneForCountry,
   maxNationalDigits,
   phoneInsertOverflows,
+  phoneQualityIssue,
   type PhoneLengthOptions,
 } from "@/signature-recovery-protocol/lib/phoneLimits";
+import { validateEmail } from "@/signature-recovery-protocol/lib/emailValidation";
 
 /** Shape posted by the modal to /api/ambassador. Shared by client and server. */
 export type AmbassadorFormValues = {
@@ -62,9 +64,13 @@ export type AmbassadorFieldName =
 export type AmbassadorErrorKind =
   | "required"
   | "email"
+  | "emailTypo"
+  | "emailDisposable"
   | "phone"
   | "phoneShort"
   | "phoneLong"
+  | "phoneFake"
+  | "phoneType"
   | "activity"
   | "instagram"
   | "consent";
@@ -86,7 +92,6 @@ export const EMPTY_AMBASSADOR_VALUES: AmbassadorFormValues = {
   consent: false,
 };
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const INSTAGRAM_RE = /^[A-Za-z0-9._]{1,30}$/;
 
 /** Longest value accepted per text field — enforced in the inputs and on the server. */
@@ -267,12 +272,23 @@ export function validateAmbassadorForm(values: AmbassadorFormValues): Ambassador
   if (!text(values.lastName)) errors.lastName = "required";
 
   if (!text(values.email)) errors.email = "required";
-  else if (!EMAIL_RE.test(values.email.trim())) errors.email = "email";
+  else {
+    const email = validateEmail(values.email);
+    if (!email.ok) {
+      errors.email = email.reason === "typo" ? "emailTypo" : email.reason === "disposable" ? "emailDisposable" : "email";
+    }
+  }
 
   if (!text(values.phone)) errors.phone = "required";
   else {
     const phoneIssue = phoneError(values.dialIso, values.phone);
     if (phoneIssue) errors.phone = phoneIssue;
+    else {
+      // Valid for the country; also reject placeholders and premium-rate / voicemail lines.
+      const quality = phoneQualityIssue(values.phone, values.dialIso);
+      if (quality === "fake") errors.phone = "phoneFake";
+      else if (quality === "type") errors.phone = "phoneType";
+    }
   }
 
   if (!text(values.businessName)) errors.businessName = "required";
